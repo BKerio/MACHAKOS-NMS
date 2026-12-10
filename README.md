@@ -1,293 +1,422 @@
-# NMS-EOC Technical Implementation Plan
+<div align="center">
 
-This document provides a comprehensive technical strategy and granular development roadmap for rebuilding the NMS Emergency Operations Center (EOC) system.
+# NMS Emergency Operations Center
 
-## 1. Technology Stack & Tools
+### From first ring to hospital door.
 
-The system is built on a modern, type-safe stack designed for high-concurrency real-time operations.
+**A real-time emergency dispatch platform that connects call takers, dispatchers, ambulance crews and partner agencies around one live picture of every incident.**
 
-### Backend (The Core)
-- **Framework**: Fastify (Node.js) with TypeScript.
-- **ORM**: Prisma for type-safe database access.
-- **Real-time**: Socket.io for bidirectional communication.
-- **Validation**: Zod for runtime schema validation.
-- **Logging**: Pino for high-performance structured logging.
-- **Documentation**: Swagger/Scalar for automated API docs.
+![Status](https://img.shields.io/badge/Status-In%20planning-F59E0B)
+![Fastify](https://img.shields.io/badge/Fastify-API-000000?logo=fastify&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-Type%20safe-3178C6?logo=typescript&logoColor=white)
+![Prisma](https://img.shields.io/badge/Prisma-ORM-2D3748?logo=prisma&logoColor=white)
+![PostGIS](https://img.shields.io/badge/Supabase-PostGIS-3ECF8E?logo=supabase&logoColor=white)
+![Redis](https://img.shields.io/badge/Redis-Cache-DC382D?logo=redis&logoColor=white)
+![Socket.IO](https://img.shields.io/badge/Socket.IO-Real%20time-010101?logo=socketdotio&logoColor=white)
+![React](https://img.shields.io/badge/React-Web%20portals-61DAFB?logo=react&logoColor=black)
+![Expo](https://img.shields.io/badge/Expo-Responder%20app-000020?logo=expo&logoColor=white)
 
-### Frontend (Web & Mobile)
-- **Web**: Vite + React for Internal and Partner Portals.
-- **Mobile**: Expo + React Native for Responder App.
-- **Styling**: Tailwind CSS (Web) and NativeWind (Mobile).
-- **State Management**: TanStack Query (React Query) for server state.
+`Call` → `Log` → `Triage` → `Dispatch` → `Track` → `Hand over` → `Measure`
 
-### Infrastructure & Services
-- **Database**: Supabase (PostgreSQL) with PostGIS extension.
-- **Auth**: Supabase Auth integrated with JWT.
-- **Cache/Real-time**: Redis for location caching and Socket.io scaling.
-- **Notifications**: Expo Push Notifications Service.
-- **Monitoring**: Sentry for error tracking and performance monitoring.
+</div>
 
-## 2. System Architecture & Data Flow
+---
+
+> **Project status:** this README describes the system being rebuilt. Treat commands, configuration and endpoints as the target design until the matching [roadmap](#roadmap) phase ships.
+
+## Table of contents
+
+- [Overview](#overview)
+- [Life of an emergency](#life-of-an-emergency)
+- [Architecture](#architecture)
+- [Who does what](#who-does-what)
+- [Technology stack](#technology-stack)
+- [Project structure](#project-structure)
+- [Getting started](#getting-started)
+- [Configuration](#configuration)
+- [API reference](#api-reference)
+- [Real-time events](#real-time-events)
+- [Data model](#data-model)
+- [Status lifecycles](#status-lifecycles)
+- [Turnaround time](#turnaround-time)
+- [Integrations](#integrations)
+- [Security and audit](#security-and-audit)
+- [Roadmap](#roadmap)
+- [Open design questions](#open-design-questions)
+
+---
+
+## Overview
+
+NMS-EOC is made of four products that share one source of truth.
+
+| Product | Built with | Used by | Purpose |
+|---|---|---|---|
+| **Core API** | Fastify, Socket.IO, Prisma | All clients | Business rules, real-time events, audit trail |
+| **Internal Portal** | Vite, React | Watchers, Dispatchers, Admins | Log, triage, dispatch and monitor |
+| **Partner Portal** | Vite, React | Partner agencies | Accept and manage forwarded cases |
+| **Responder App** | Expo, React Native | Drivers, EMTs, Nurses | Receive tasks, report status, share location |
+
+---
+
+## Life of an emergency
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as Caller
+    participant W as Watcher
+    participant A as Core API
+    participant D as Dispatcher
+    participant R as Crew
+    participant H as Facility
+
+    C->>W: Calls the EOC through 3CX
+    A-->>W: Caller ID pop-up, one-click case
+    W->>A: Log complaint, patient and location
+    W->>A: Submit incident
+    A-->>D: incident:new
+    D->>A: Take up case
+    alt Internal response
+        D->>A: Assign vehicle and crew
+        A-->>R: Push notification
+        R->>A: Accept task
+        R->>A: At scene, patient picked
+        R->>H: Transport patient
+        R->>A: At hospital, completed
+    else Partner handoff
+        D->>A: Forward to partner agency
+        A-->>D: Partner acceptance and progress
+    end
+    A-->>W: incident:update
+```
+
+---
+
+## Architecture
 
 ```mermaid
 graph TD
-    subgraph Clients ["Client Layer"]
-        NMS["NMS Internal Portal (Vite/React)"]
-        Partner["Partner Portal (Vite/React)"]
-        Mobile["Responder App (Expo/Mobile)"]
+    subgraph Clients
+        NMS["Internal Portal"]
+        Partner["Partner Portal"]
+        Mobile["Responder App"]
     end
 
-    subgraph Backend ["Core API Layer (Fastify)"]
-        REST["REST API (Auth/CRUD)"]
-        WS["Socket.io (Real-time Events)"]
-        Logic["Business Logic & Audit Logging"]
+    subgraph Core["Core API (Fastify)"]
+        REST["REST API"]
+        WS["Socket.IO"]
+        Logic["Business logic and audit"]
     end
 
-    subgraph Data ["Data & Cache Layer"]
-        DB[(Supabase/Postgres)]
-        Redis[(Redis Cache)]
+    subgraph Data
+        DB[("Postgres + PostGIS")]
+        Redis[("Redis")]
     end
 
-    subgraph External ["External Integrations"]
-        GPS[Kimiitrack GPS API]
-        SMS[Internal Bulk SMS Service]
-        FCM[Expo Push Service]
-        VoIP[3CX PBX System]
+    subgraph External
+        GPS["Kimiitrack GPS"]
+        SMS["Bulk SMS"]
+        Push["Expo Push"]
+        PBX["3CX PBX"]
     end
 
-    %% Interactions
-    NMS <--> |REST/WS| Backend
-    Partner <--> |REST/WS| Backend
-    Mobile <--> |REST/WS| Backend
-
-    Backend <--> Logic
+    NMS <--> REST
+    NMS <--> WS
+    Partner <--> REST
+    Partner <--> WS
+    Mobile <--> REST
+    Mobile <--> WS
+    REST --> Logic
+    WS <--> Logic
     Logic <--> DB
     Logic <--> Redis
-
+    Logic -->|poll every 60 s| GPS
     Logic --> SMS
-    Logic --> FCM
-    GPS --> |GPS Feed| Logic
-    VoIP --> |Call Webhooks/Lookup| Backend
+    Logic --> Push
+    PBX -->|lookup and call events| REST
 ```
 
-## 3. System Architecture Details
+---
 
-The system consists of four primary digital products:
-- **Core API Service**: Fastify backend with Socket.io and Prisma.
-- **NMS Internal Portal**: Vite/React web app for Watchers, Dispatchers, and Admins.
-- **Partner Portal**: Independent Vite/React web app for external agencies to manage forwarded cases.
-- **Responder App**: Expo (React Native) mobile app for Drivers, EMTs, and Nurses.
+## Who does what
 
-### Infrastructure
-- **Database**: Supabase (PostgreSQL) with PostGIS.
-- **Caching**: Redis for real-time location data and session state.
-- **Real-time**: Socket.io for bidirectional updates.
-- **Notifications**: Firebase Cloud Messaging (FCM) for push notifications.
+| Role | Responsibility |
+|---|---|
+| **Super Admin** | Onboards agencies, reviews system-wide audit logs and performance analytics |
+| **Admin** | Manages personnel, fleet and facilities |
+| **Watcher** | First point of contact. Logs the complaint, patient and location |
+| **Dispatcher** | Triages, assigns the nearest ambulance and crew, hands off to partners |
+| **Driver** | Checks in to a vehicle, streams location, updates task status |
+| **EMT / Nurse** | Field crew. Records patient treatment and outcome |
+| **Partner** | Receives forwarded cases and runs their own fleet response |
 
-## 2. User Roles & Responsibilities (from Writeup.MD)
+---
 
-To ensure strict data security and operational efficiency, the system implements a granular Role-Based Access Control (RBAC) model:
+## Technology stack
 
-- **Super Admin**: Oversees the entire ecosystem. Responsible for agency onboarding (Internal & Partners), system-wide audit log reviews, and high-level performance analytics.
-- **Admin**: Manages internal EOC resources. Responsible for personnel management (Watchers, Dispatchers, Responders), fleet maintenance, and facility configuration.
-- **Watcher**: The initial point of contact. Responsible for logging chief complaints, patient details, and incident locations, then submitting them to the dispatch queue.
-- **Dispatcher**: The operational coordinator. Responsible for triaging incidents, assigning the nearest ambulance/crew, and managing handoffs to Partner agencies.
-- **Driver**: Field responder. Responsible for vehicle check-in via the mobile app, providing real-time GPS telemetry, and status updates during the response lifecycle.
-- **Partner**: External agency coordinator. Responsible for receiving forwarded cases through the Partner Portal and managing their own independent fleet response.
+| Layer | Choice |
+|---|---|
+| Backend | Node.js, Fastify, TypeScript |
+| Database | Supabase (PostgreSQL) with PostGIS, accessed through Prisma |
+| Cache and scaling | Redis |
+| Real-time | Socket.IO |
+| Auth | Supabase Auth, JWT, OTP, Google sign-in for field crews |
+| Validation | Zod |
+| Web | Vite, React, Tailwind CSS, TanStack Query |
+| Mobile | Expo, React Native, NativeWind |
+| Observability | Pino logs, Sentry errors and performance |
+| API docs | Swagger UI or Scalar |
 
-## 3. Backend Directory Structure
+---
+
+## Project structure
+
 ```text
-/src
-  /config         # Environment variables and static configurations
-  /plugins        # Cross-cutting concerns (Prisma, Redis, Socket.io, JWT)
-  /modules        # Domain-driven modules
-    /auth         # Registration, Login, OTP, RBAC
-    /incidents    # Incident lifecycle and watcher workflows
-    /dispatch     # Assignment logic and distance calculations
-    /handoff      # Partner forwarding and agency coordination
-    /tracking     # GPS data ingestion and location caching
-    /notifications # Push/SMS/In-app notification logic
-  /shared         # Shared schemas, types, and utility functions
-    /schemas      # Zod validation schemas
-    /types        # TypeScript interfaces and generated types
-    /utils        # Formatting, distance helpers, logging
-  /app.ts         # Fastify server initialization
-  /server.ts      # Entry point
+src/
+├── config/            # Environment variables and static configuration
+├── plugins/           # Prisma, Redis, Socket.IO, JWT
+├── modules/
+│   ├── auth/          # Login, OTP, RBAC
+│   ├── incidents/     # Incident lifecycle, watcher workflows
+│   ├── dispatch/      # Assignment and distance calculation
+│   ├── handoff/       # Partner forwarding
+│   ├── tracking/      # GPS ingestion and location cache
+│   └── notifications/ # Push, SMS, in-app
+├── shared/
+│   ├── schemas/       # Zod schemas
+│   ├── types/         # TypeScript types
+│   └── utils/         # Formatting, distance, logging
+├── app.ts             # Fastify initialisation
+└── server.ts          # Entry point
 ```
 
-## 3. Database Schema (Prisma)
+---
 
-### Enums
-- `Role`: SUPER_ADMIN, ADMIN, WATCHER, DISPATCHER, DRIVER, EMT, NURSE, PARTNER
-- `AgencyType`: INTERNAL, PARTNER
-- `IncidentStatus`: DRAFT, SUBMITTED, DISPATCH_HANDLING, DISPATCH_ON_HOLD, DISPATCHED, RESOLVED
-- `TaskStatus`: PENDING, ACCEPTED, AT_SCENE, PATIENT_PICKED, AT_HOSPITAL, COMPLETED, CANCELLED
+## Getting started
 
-### Tables
-1. **Agencies**: `id`, `name`, `type`, `location`, `contact_info`
-2. **Users**: `id`, `email`, `password_hash`, `name`, `phone`, `role`, `agency_id`, `fcm_token`
-3. **Incidents**: `id`, `case_number`, `status`, `chief_complaint`, `location_name`, `coordinates` (geometry), `patient_name`, `patient_age`, `patient_gender`, `patient_contact`, `watcher_id`, `dispatcher_id`, `assigned_agency_id`
-4. **Tasks**: `id`, `incident_id`, `vehicle_id`, `driver_id`, `emt_id`, `nurse_id`, `status`, `received_at`, `accepted_at`, `scene_arrival_at`, `pick_time`, `facility_arrival_at`, `completed_at`
-5. **Vehicles**: `id`, `registration_number`, `imei`, `status`, `agency_id`, `last_lat`, `last_long`
-6. **Facilities**: `id`, `name`, `type`, `keph_level`, `coordinates` (geometry)
-7. **ForwardingLogs**: `id`, `incident_id`, `from_agency_id`, `to_agency_id`, `reason`, `timestamp`
-8. **AuditLogs**:
-    - `id`: UUID (Primary Key)
-    - `user_id`: UUID (FK -> Users)
-    - `action`: String (e.g., CREATE, UPDATE, DELETE, LOGIN, FORWARD)
-    - `subject_type`: String (e.g., INCIDENT, TASK, USER)
-    - `subject_id`: UUID (The ID of the affected record)
-    - `old_values`: JSONB? (Snapshot before change)
-    - `new_values`: JSONB? (Snapshot after change)
-    - `ip_address`: String
-    - `user_agent`: String
-    - `timestamp`: DateTime (Default: now)
+### Prerequisites
 
-### Audit Logging Strategy
-To ensure accountability across all roles, the system will implement automated activity tracking:
-- **Global Interceptors**: A Prisma middleware will automatically capture all `create`, `update`, and `delete` operations.
-- **Context Awareness**: The system will extract the current `user_id` and request metadata (IP, Browser) from the Fastify request context for every log entry.
-- **Non-Repudiation**: Critical actions like "Forwarding a Case" or "Deleting a User" will be immutable and searchable in the Admin Portal.
-- **Performance**: Audit logs will be written asynchronously to ensure logging doesn't slow down the main user experience.
+- Node.js (current LTS) and npm
+- A Supabase project with the PostGIS extension enabled
+- A Redis instance
+- Credentials for Kimiitrack, the bulk SMS service and 3CX (only needed for those integrations)
 
-### Detailed Field Specification
+### Run the API
 
-#### Incidents
-- `id`: UUID (Primary Key)
-- `case_number`: String (Unique, e.g., CASE-000001)
-- `status`: IncidentStatus Enum
-- `chief_complaint`: Text
-- `location_name`: String
-- `sub_county`: String
-- `coordinates`: Geometry (Point)
-- `alert_mode`: String (e.g., Radio, Phone)
-- `alert_at`: DateTime (Original call time)
-- `notifier_details`: JSONB (Array of channels and phone numbers)
-- `patient_name`: String?
-- `patient_age`: String?
-- `patient_gender`: String?
-- `patient_nhif`: String?
-- `patient_contact`: String?
-- `next_of_kin`: String?
-- `mass_casualty`: Boolean (Default: false)
-- `mass_casualty_count`: Int?
-- `watcher_comments`: Text?
-- `dispatcher_comments`: Text?
-- `dispatcher_challenges`: Text?
-- `pre_hospital_management`: Text?
-- `watcher_id`: UUID (FK -> Users)
-- `dispatcher_id`: UUID? (FK -> Users)
-- `assigned_agency_id`: UUID (FK -> Agencies)
-- `target_facility_id`: UUID? (FK -> Facilities)
-- `hospital_level_required`: Int?
+```bash
+git clone <repo-url> nms-eoc
+cd nms-eoc
 
-#### Tasks
-- `id`: UUID (Primary Key)
-- `incident_id`: UUID (FK -> Incidents)
-- `vehicle_id`: UUID (FK -> Vehicles)
-- `driver_id`: UUID (FK -> Users)
-- `emt_id`: UUID (FK -> Users)
-- `nurse_id`: UUID (FK -> Users)
-- `status`: TaskStatus Enum
-- `received_at`: DateTime
-- `accepted_at`: DateTime?
-- `scene_arrival_at`: DateTime?
-- `patient_pick_at`: DateTime?
-- `facility_arrival_at`: DateTime?
-- `completed_at`: DateTime?
-- `rejected_at`: DateTime?
-- `cancelled_at`: DateTime?
-- `cancel_reason`: String?
-- `start_coordinates`: Geometry (Point)?
-- `end_coordinates`: Geometry (Point)?
+cp .env.example .env      # fill in your values
+npm install
+npx prisma migrate dev
+npm run dev
+```
 
-## 4. API & Socket.io Endpoint Map
+---
 
-### REST API (Fastify)
-- **Auth**: `POST /auth/login`, `POST /auth/otp/*`, `POST /auth/google` (field crew Google ID token → JWT), `GET /auth/me`
-- **Watchers**: `GET /incidents`, `POST /incidents`, `GET /incidents/:id`, `PATCH /incidents/:id/submit`
-- **Dispatchers**: 
-    - `GET /dispatch/queue` (Pending cases)
-    - `POST /dispatch/assign/:id` (Take up case)
-    - `POST /dispatch/handoff/:id` (Forward to Partner)
-    - `POST /dispatch/task/create` (Assign crew/vehicle)
-- **Responders**:
-    - `GET /tasks/active`
-    - `PATCH /tasks/:id/status` (Update workflow)
-    - `POST /tasks/:id/patient-data` (Log vitals/outcome)
-- **Partners**:
-    - `GET /partner/incidents` (Forwarded cases)
-    - `POST /partner/incidents/:id/accept`
-- **VoIP (3CX)**:
-    - `GET /voip/3cx/lookup` (Caller ID identification)
-    - `POST /voip/3cx/journal` (Logging call details)
-    - `POST /voip/3cx/event` (Real-time call triggers)
+## Configuration
 
-### Socket.io Events
-- **Client -> Server**:
-    - `location:sync`: Send current GPS from mobile app.
-    - `task:update`: Immediate status push from mobile app.
-- **Server -> Client**:
-    - `incident:new`: New case for Dispatchers.
-    - `incident:update`: Status change for Watchers/Admins.
-    - `fleet:pos`: Bulk location updates for Map views (Throttled).
-    - `notify:push`: Alert for specific users.
+Proposed variable names:
 
-## 5. Real-time Architecture (Socket.io)
+```env
+PORT=3000
+DATABASE_URL=postgresql://user:password@host:5432/nms_eoc
+REDIS_URL=redis://127.0.0.1:6379
 
-### Rooms
-- `agency:{agencyId}`: Updates relevant to a specific agency.
-- `role:{role}`: Targeted notifications for specific roles.
-- `incident:{incidentId}`: Live updates for an ongoing case.
+SUPABASE_URL=
+SUPABASE_SERVICE_ROLE_KEY=
+JWT_SECRET=
+GOOGLE_CLIENT_ID=
 
-### Key Events
-- `incident:created`: Alerts Dispatchers of new submissions.
-- `incident:forwarded`: Alerts Partner agencies of new handoffs.
-- `location:update`: Throttled broadcast of fleet positions for map views.
+KIMIITRACK_BASE_URL=
+KIMIITRACK_API_KEY=
+SMS_SERVICE_URL=
+SMS_API_KEY=
+THREECX_WEBHOOK_SECRET=
+EXPO_ACCESS_TOKEN=
+SENTRY_DSN=
+```
 
-## 6. External Integrations
+> **Never commit `.env` files or credentials.** The service role key bypasses row-level security and belongs only on the server.
 
-- **SMS**: Integration with the **Internal Bulk SMS Service** for automated alerts and OTPs.
-- **GPS Tracking**: Polling integration with the **Kimiitrack WebService** (`getLiveData`). Uses a background worker to fetch fleet coordinates every 60 seconds, caches them in Redis, and broadcasts updates via Socket.io.
-- **Push Notifications**: Expo Push Notifications Service for responder alerts.
-- **VoIP (3CX)**: Integration for automated Caller ID lookup and real-time "One-click Case" pop-ups for Watchers.
-- **Maps**: Google Maps or Mapbox for routing and visualization.
+---
 
-## 7. Development Phases
+## API reference
 
-### Phase 1: Core Foundation & Infrastructure
-- Initialize Fastify with TypeScript and RBAC middleware.
-- Integrate `@fastify/swagger` and `@fastify/swagger-ui` (or Scalar) for automated API documentation.
-- Configure Prisma with Supabase and PostGIS support.
-- Implement JWT/OTP authentication and agency management.
+| Area | Method | Path | Description |
+|---|---|---|---|
+| Auth | `POST` | `/auth/login` | Sign in |
+| Auth | `POST` | `/auth/otp/*` | OTP flows |
+| Auth | `POST` | `/auth/google` | Exchange a field crew Google ID token for a JWT |
+| Auth | `GET` | `/auth/me` | Current user |
+| Incidents | `GET` | `/incidents` | List incidents |
+| Incidents | `POST` | `/incidents` | Create an incident |
+| Incidents | `GET` | `/incidents/:id` | Incident details |
+| Incidents | `PATCH` | `/incidents/:id/submit` | Send to the dispatch queue |
+| Dispatch | `GET` | `/dispatch/queue` | Pending cases |
+| Dispatch | `POST` | `/dispatch/assign/:id` | Take up a case |
+| Dispatch | `POST` | `/dispatch/handoff/:id` | Forward to a partner |
+| Dispatch | `POST` | `/dispatch/task/create` | Assign vehicle and crew |
+| Responders | `GET` | `/tasks/active` | Active tasks |
+| Responders | `PATCH` | `/tasks/:id/status` | Advance the task |
+| Responders | `POST` | `/tasks/:id/patient-data` | Log vitals and outcome |
+| Partners | `GET` | `/partner/incidents` | Forwarded cases |
+| Partners | `POST` | `/partner/incidents/:id/accept` | Accept a case |
+| VoIP | `GET` | `/voip/3cx/lookup` | Identify a caller |
+| VoIP | `POST` | `/voip/3cx/journal` | Log call details |
+| VoIP | `POST` | `/voip/3cx/event` | Real-time call triggers |
 
-### Phase 2: Incident & Internal Dispatch Workflow
-- Build Watcher incident creation and Dispatcher triage logic.
-- **3CX Integration**: Develop the lookup and journaling APIs for automated call handling.
-- Implement nearest-vehicle search and automated facility filtering.
-- Develop real-time task assignment and Crew notification system.
+---
 
-### Phase 3: Partner Portal & Agency Handoff
-- Implement secure case forwarding logic and audit logging.
-- Build the independent Partner Portal for external agency dispatch.
-- Ensure bidirectional status synchronization between agencies.
+## Real-time events
 
-### Phase 4: Responder Mobile App (Expo)
-- Develop the Expo mobile app for Drivers, EMTs, and Nurses.
-- Implement vehicle pairing, check-in, and shift tracking.
-- Build the real-time patient treatment and status update forms.
+**Rooms:** `agency:{agencyId}`, `role:{role}`, `incident:{incidentId}`
 
-### Phase 5: Real-time Fleet Management
-- Develop the GPS ingestion service (Kimiitrack integration).
-- Implement Redis-based location caching for high-frequency updates.
-- Build the live map broadcast engine for Dispatcher views.
+| Direction | Event | Purpose |
+|---|---|---|
+| Client → Server | `location:sync` | Mobile GPS update |
+| Client → Server | `task:update` | Immediate status change |
+| Server → Client | `incident:new` | New case for dispatchers |
+| Server → Client | `incident:update` | Status change for watchers and admins |
+| Server → Client | `incident:forwarded` | New handoff for a partner |
+| Server → Client | `fleet:pos` | Throttled bulk positions for maps |
+| Server → Client | `notify:push` | Alert for specific users |
 
-### Phase 6: Reporting, Analytics & TAT
-- Develop the automated TAT (Turnaround Time) calculation engine.
-- Build PDF/Excel export services for incident summaries and audits.
-- Implement administrative dashboards for performance metrics.
+---
 
-### Phase 7: Hardening & Deployment
-- Conduct security audits (rate-limiting, Socket.io hardening).
-- Perform end-to-end integration and load testing.
-- Deploy to production (The linux server we talked about).
+## Data model
+
+```mermaid
+erDiagram
+    AGENCY ||--o{ USER : employs
+    AGENCY ||--o{ VEHICLE : owns
+    AGENCY ||--o{ INCIDENT : handles
+    USER ||--o{ INCIDENT : "logs or dispatches"
+    FACILITY |o--o{ INCIDENT : receives
+    INCIDENT ||--o{ TASK : generates
+    VEHICLE ||--o{ TASK : serves
+    USER ||--o{ TASK : crews
+    INCIDENT ||--o{ FORWARDING_LOG : records
+    USER ||--o{ AUDIT_LOG : performs
+```
+
+| Table | Key fields |
+|---|---|
+| **Agencies** | `name`, `type` (`INTERNAL`, `PARTNER`), `location`, `contact_info` |
+| **Users** | `email`, `name`, `phone`, `role`, `agency_id`, push token |
+| **Incidents** | `case_number` (e.g. `CASE-000001`), `status`, `chief_complaint`, `coordinates`, patient details, `mass_casualty`, `target_facility_id` |
+| **Tasks** | `incident_id`, `vehicle_id`, crew IDs, `status`, lifecycle timestamps, start and end coordinates |
+| **Vehicles** | `registration_number`, `imei`, `status`, last known position |
+| **Facilities** | `name`, `type`, `keph_level`, `coordinates` |
+| **ForwardingLogs** | `from_agency_id`, `to_agency_id`, `reason`, `timestamp` |
+| **AuditLogs** | `user_id`, `action`, `subject_type`, `subject_id`, old and new values, IP, user agent |
+
+---
+
+## Status lifecycles
+
+The statuses come from the schema. The transitions shown are the proposed rules.
+
+**Incident**
+
+```mermaid
+stateDiagram-v2
+    [*] --> DRAFT
+    DRAFT --> SUBMITTED
+    SUBMITTED --> DISPATCH_HANDLING
+    DISPATCH_HANDLING --> DISPATCH_ON_HOLD
+    DISPATCH_ON_HOLD --> DISPATCH_HANDLING
+    DISPATCH_HANDLING --> DISPATCHED
+    DISPATCHED --> RESOLVED
+    RESOLVED --> [*]
+```
+
+**Task**
+
+```mermaid
+stateDiagram-v2
+    [*] --> PENDING
+    PENDING --> ACCEPTED
+    ACCEPTED --> AT_SCENE
+    AT_SCENE --> PATIENT_PICKED
+    PATIENT_PICKED --> AT_HOSPITAL
+    AT_HOSPITAL --> COMPLETED
+    PENDING --> CANCELLED
+    ACCEPTED --> CANCELLED
+    AT_SCENE --> CANCELLED
+```
+
+---
+
+## Turnaround time
+
+Every minute is traceable to a timestamp. Proposed metrics:
+
+| Metric | From | To |
+|---|---|---|
+| Call to dispatch | `alert_at` | `received_at` |
+| Crew acknowledgement | `received_at` | `accepted_at` |
+| Response time | `alert_at` | `scene_arrival_at` |
+| On-scene time | `scene_arrival_at` | `patient_pick_at` |
+| Transport time | `patient_pick_at` | `facility_arrival_at` |
+| Total case time | `alert_at` | `completed_at` |
+
+---
+
+## Integrations
+
+| Service | Use | Behaviour |
+|---|---|---|
+| **Kimiitrack** | Fleet GPS | A worker polls `getLiveData` every 60 seconds, caches in Redis, broadcasts over Socket.IO |
+| **3CX** | Telephony | Caller lookup, call journaling, one-click case pop-up |
+| **Bulk SMS** | Alerts and OTPs | Internal service |
+| **Expo Push** | Crew alerts | Task notifications to the Responder App |
+| **Google Maps or Mapbox** | Maps | Routing and visualisation (provider to be chosen) |
+
+---
+
+## Security and audit
+
+This system handles patient data, so these are release requirements.
+
+- **Role-based access control** on every REST route and Socket.IO room join. Partners see only cases forwarded to their agency.
+- **Automatic audit trail** of creates, updates and deletes through a Prisma Client extension, with user, IP and user agent from the request context.
+- **Append-only audit records.** Block updates and deletes at database level. Write critical actions in the same transaction as the change, and other entries asynchronously.
+- **Authenticated 3CX endpoints**, so caller lookup cannot be used to harvest patient details.
+- **Rate limiting** on login, OTP and public-facing endpoints.
+- **Data protection.** Review handling and retention against Kenya's Data Protection Act, 2019. Keep patient details out of logs, Sentry events and push notification text.
+
+---
+
+## Roadmap
+
+- [ ] **Phase 1 · Foundation:** Fastify, RBAC, API docs, Prisma with PostGIS, JWT/OTP, agencies
+- [ ] **Phase 2 · Dispatch:** incident workflow, 3CX, nearest-vehicle search, facility filtering, task assignment
+- [ ] **Phase 3 · Partners:** secure forwarding, Partner Portal, two-way status sync
+- [ ] **Phase 4 · Mobile:** Responder App, vehicle check-in, shifts, patient forms
+- [ ] **Phase 5 · Fleet:** Kimiitrack ingestion, Redis location cache, live map
+- [ ] **Phase 6 · Insight:** TAT engine, PDF and Excel exports, dashboards
+- [ ] **Phase 7 · Hardening:** security audit, load testing, Linux production deployment
+
+---
+
+## Open design questions
+
+| Question | Why it matters |
+|---|---|
+| Is push delivery Expo Push only? | The plan also mentions FCM and an `fcm_token` field |
+| Does Supabase Auth own passwords? | If so, `Users.password_hash` is redundant |
+| How is a rejected task represented? | `rejected_at` exists but `TaskStatus` has no `REJECTED` |
+| How are forwarded or cancelled incidents shown? | `IncidentStatus` has neither state |
+| Where are vitals, outcomes and shifts stored? | No tables are defined for them yet |
+| Should `patient_nhif` become an SHA identifier? | NHIF has been replaced by the Social Health Authority |
+
+---
+
+<div align="center">
+
+**NMS-EOC** · Built for the moments that cannot wait.
+
+</div>
