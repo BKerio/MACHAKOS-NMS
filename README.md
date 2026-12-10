@@ -370,7 +370,7 @@ Every minute is traceable to a timestamp. Proposed metrics:
 | **Kimiitrack** | Fleet GPS | A worker polls `getLiveData` every 60 seconds, caches in Redis, broadcasts over Socket.IO |
 | **3CX** | Telephony | Caller lookup, call journaling, one-click case pop-up |
 | **Bulk SMS** | Alerts and OTPs | Internal service |
-| **Expo Push** | Crew alerts | Task notifications to the Responder App |
+| **Expo Push/Firebase** | Crew alerts | Task notifications to the Responder App |
 | **Google Maps or Mapbox** | Maps | Routing and visualisation (provider to be chosen) |
 
 ---
