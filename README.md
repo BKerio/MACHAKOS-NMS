@@ -121,8 +121,8 @@ graph TD
         PBX["3CX PBX"]
     end
 
-    NMS <--> REST
-    NMS <--> WS
+    MACHAKOS-EOC <--> REST
+    MACHAKOS-EOC <--> WS
     Partner <--> REST
     Partner <--> WS
     Mobile <--> REST
