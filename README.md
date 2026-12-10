@@ -48,7 +48,7 @@
 
 ## Overview
 
-NMS-EOC is made of four products that share one source of truth.
+MACHAKOS-EOC is made of four products that share one source of truth.
 
 | Product | Built with | Used by | Purpose |
 |---|---|---|---|
