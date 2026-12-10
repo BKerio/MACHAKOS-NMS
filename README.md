@@ -414,6 +414,4 @@ This system handles patient data, so these are release requirements.
 
 <div align="center">
 
-**NMS-EOC** · Built for the moments that cannot wait.
-
 </div>
