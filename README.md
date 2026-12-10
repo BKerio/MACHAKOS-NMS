@@ -10,7 +10,7 @@
 ![Fastify](https://img.shields.io/badge/Fastify-API-000000?logo=fastify&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-Type%20safe-3178C6?logo=typescript&logoColor=white)
 ![Prisma](https://img.shields.io/badge/Prisma-ORM-2D3748?logo=prisma&logoColor=white)
-![PostGIS](https://img.shields.io/badge/Supabase-PostGIS-3ECF8E?logo=supabase&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-PostGIS-4169E1?logo=postgresql&logoColor=white)
 ![Redis](https://img.shields.io/badge/Redis-Cache-DC382D?logo=redis&logoColor=white)
 ![Socket.IO](https://img.shields.io/badge/Socket.IO-Real%20time-010101?logo=socketdotio&logoColor=white)
 ![React](https://img.shields.io/badge/React-Web%20portals-61DAFB?logo=react&logoColor=black)
@@ -158,10 +158,10 @@ graph TD
 | Layer | Choice |
 |---|---|
 | Backend | Node.js, Fastify, TypeScript |
-| Database | Supabase (PostgreSQL) with PostGIS, accessed through Prisma |
+| Database | PostgreSQL with PostGIS, accessed through Prisma |
 | Cache and scaling | Redis |
 | Real-time | Socket.IO |
-| Auth | Supabase Auth, JWT, OTP, Google sign-in for field crews |
+| Auth | JWT issued by the API, OTP, Google sign-in for field crews, Argon2 password hashing |
 | Validation | Zod |
 | Web | Vite, React, Tailwind CSS, TanStack Query |
 | Mobile | Expo, React Native, NativeWind |
@@ -198,7 +198,7 @@ src/
 ### Prerequisites
 
 - Node.js (current LTS) and npm
-- A Supabase project with the PostGIS extension enabled
+- PostgreSQL with the PostGIS extension
 - A Redis instance
 - Credentials for Kimiitrack, the bulk SMS service and 3CX (only needed for those integrations)
 
@@ -225,8 +225,6 @@ PORT=3000
 DATABASE_URL=postgresql://user:password@host:5432/nms_eoc
 REDIS_URL=redis://127.0.0.1:6379
 
-SUPABASE_URL=
-SUPABASE_SERVICE_ROLE_KEY=
 JWT_SECRET=
 GOOGLE_CLIENT_ID=
 
@@ -239,7 +237,7 @@ EXPO_ACCESS_TOKEN=
 SENTRY_DSN=
 ```
 
-> **Never commit `.env` files or credentials.** The service role key bypasses row-level security and belongs only on the server.
+> **Never commit `.env` files or credentials.** Keep `DATABASE_URL` and `JWT_SECRET` on the server only.
 
 ---
 
@@ -305,7 +303,7 @@ erDiagram
 | Table | Key fields |
 |---|---|
 | **Agencies** | `name`, `type` (`INTERNAL`, `PARTNER`), `location`, `contact_info` |
-| **Users** | `email`, `name`, `phone`, `role`, `agency_id`, push token |
+| **Users** | `email`, `password_hash`, `name`, `phone`, `role`, `agency_id`, push token |
 | **Incidents** | `case_number` (e.g. `CASE-000001`), `status`, `chief_complaint`, `coordinates`, patient details, `mass_casualty`, `target_facility_id` |
 | **Tasks** | `incident_id`, `vehicle_id`, crew IDs, `status`, lifecycle timestamps, start and end coordinates |
 | **Vehicles** | `registration_number`, `imei`, `status`, last known position |
@@ -407,7 +405,6 @@ This system handles patient data, so these are release requirements.
 | Question | Why it matters |
 |---|---|
 | Is push delivery Expo Push only? | The plan also mentions FCM and an `fcm_token` field |
-| Does Supabase Auth own passwords? | If so, `Users.password_hash` is redundant |
 | How is a rejected task represented? | `rejected_at` exists but `TaskStatus` has no `REJECTED` |
 | How are forwarded or cancelled incidents shown? | `IncidentStatus` has neither state |
 | Where are vitals, outcomes and shifts stored? | No tables are defined for them yet |
