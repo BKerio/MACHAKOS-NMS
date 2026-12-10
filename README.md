@@ -1,6 +1,6 @@
 <div align="center">
 
-# Machakos County Emergency Operations Platform
+# Machakos County Emergency Operations Center
 
 ### From first ring to hospital door.
 
