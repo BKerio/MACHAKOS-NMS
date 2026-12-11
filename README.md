@@ -15,6 +15,7 @@
 ![Socket.IO](https://img.shields.io/badge/Socket.IO-Real%20time-010101?logo=socketdotio&logoColor=white)
 ![React](https://img.shields.io/badge/React-Web%20portals-61DAFB?logo=react&logoColor=black)
 ![Expo](https://img.shields.io/badge/Expo-Responder%20app-000020?logo=expo&logoColor=white)
+![Flutter](https://img.shields.io/badge/Flutter-Mobile%20App-02569B?logo=flutter&logoColor=white)
 
 `Call` → `Log` → `Triage` → `Dispatch` → `Track` → `Hand over` → `Measure`
 
